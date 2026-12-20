@@ -22,6 +22,7 @@ function page(){
         <h1>${t('Малые модели<br>для молекул<br><em>и биологии</em>','Small models<br>for molecules<br><em>and biology</em>')}</h1>
         <p>${t('Локальная лаборатория для исследователей и ИИ-агентов. От данных и обучения до сравнения моделей на одних и тех же примерах.','A local lab for researchers and AI agents. Explore datasets, train compact models and compare them on the same examples.')}</p>
         <div class="buttons"><a class="primary" href="#benchmark">${t("Изучить MolShift","Explore MolShift")}</a><a class="secondary" href="#start">${t("Быстрый старт","Quickstart")}</a></div>
+        <a class="nanoLink" href="${modelLink('adme7')}">${t("ADME-7 · семь свойств молекулы","ADME-7 · seven molecular properties")}</a>
       </div>
       <section class="viewer">
         <div class="fig"><span>FIG. <span id="fig"></span> / 08</span><button id="reset" title="${t('Вернуть ракурс','Reset view')}" aria-label="${t('Вернуть ракурс','Reset view')}">${t("Сбросить вид","Reset view")}</button></div>
@@ -33,7 +34,7 @@ function page(){
         <details id="prediction"><summary id="saved"></summary><div id="pred"></div></details>
       </section>
     </div>
-    <div class="stats wrap">${[[25,t("профилей CPU","CPU profiles")],[13,t("задач","tasks")],[58,t("источников данных","data sources")],[28,t("конфигураций MolShift","MolShift methods")]].map(([v,n])=>`<div><b>${v}</b><span>${n}</span></div>`).join("")}</div>
+    <div class="stats wrap">${[[25,t("профилей CPU в RC5","RC5 CPU profiles")],[tasks.length+researchStudies.length,t("карточек в каталоге моделей","model catalog entries")],[58,t("источников данных","data sources")],[28,t("конфигураций MolShift","MolShift methods")]].map(([v,n])=>`<div><b>${v}</b><span>${n}</span></div>`).join("")}</div>
     <section class="wrap block" id="benchmark">
       <div class="eyebrow">01 &nbsp; / &nbsp; ${t("Бенчмарки","Benchmarks")}</div>
       ${benchTabs()}<div id="otherBench" hidden></div><div id="molshiftPanel">

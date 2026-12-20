@@ -1,5 +1,6 @@
 // RC5 evidence. Each comparison is tied to one named profile and cohort.
 const families={
+  dna:["ДНК","DNA"],images:["Изображения","Images"],
   molecules:["Молекулы","Molecules"], rna:["РНК","RNA"], proteins:["Белки","Proteins"]
 };
 const tasks=[
@@ -87,28 +88,38 @@ function modelLink(slug="",english=en){
   return "#models"+(slug?"/"+slug:"")+(english?"?lang=en":"");
 }
 function taskCards(){
-  return tasks.map(task=>{
+  const core=tasks.map(task=>{
     const profiles=taskProfiles(task);
-    const search=[task.name,...task.label,...science(task).question,task.id,task.architecture,...profiles.map(p=>p.id)].join(" ").toLowerCase();
+    const search=[task.name,...task.label,...science(task).question,task.id,task.architecture,...profiles.map(p=>p.id),...task.rows.flat()].join(" ").toLowerCase();
     return `<a class="taskCard" data-topic="${task.domain}" data-search="${esc(search)}" href="${modelLink(task.slug)}">
       <small>${t(...families[task.domain])}</small>
       <h3>${esc(task.name)}</h3><span>${t(...task.label)}</span>
       <div>${profiles.map(p=>`<code>${p.id.split("-").pop()} · ${fmt(p.active_parameters,0)}</code>`).join("")}</div></a>`;
   }).join("");
+  return studyCards()+core;
 }
 function showModels(root,slug){
+  const current=researchStudies.find(s=>s.slug===slug);
+  if(current)return researchPage(root,current);
   if(!slug){
     document.title="Model Hub · Minimol";
     root.innerHTML=`<div class="eyebrow">Minimol / CPU</div><h1>Model Hub</h1>
-      <p class="lead">${t("25 профилей для 13 задач. На каждой карточке указано число активных параметров. Метрики сравнимы только в пределах одного исследования.","25 profiles for 13 tasks. Cards show active parameter counts. Only compare metrics within the same study.")}</p>
+      <p class="lead">${t("Выберите вопрос или найдите модель по названию. В каждой карточке разбираем, что измеряли, с кем сравнивали и когда прогнозам можно доверять.","Choose a question or search by model name. Each page explains the measurement, the comparison and where the result applies.")}</p>
+      <p>${t("В базовом наборе 25 профилей для 13 задач. Дополнительно здесь собраны исследования и прототипы.","The core kit covers 13 tasks with 25 profiles. This catalog also includes research studies and prototypes.")}</p>
+      <p class="hint">${t("На каждой странице отмечено, у кого лучше число. Небольшая разница может быть случайной. Для наглядности сравнивайте одну и ту же метрику на одной выборке.","Each page identifies the better observed score. Small differences can arise by chance. Compare the same metric on the same set of examples.")}</p>
+      <div class="studyShortcuts">${["adme7","reg","vision","mrl","gb1"].map(k=>`<a href="${modelLink(k)}">${esc([...researchStudies,...tasks].find(x=>x.slug===k).name)}</a>`).join("")}</div>
+      ${comparisonGuide()}
       <details class="guidePanel">
-        <summary><strong>${t("Научный справочник","Scientific guide")}</strong><span>${t("13 вопросов о том, что именно измеряют и предсказывают модели","13 questions about what is measured and predicted")}</span></summary>
+        <summary><strong>${t("Научный справочник","Scientific guide")}</strong><span>${t("Задачи базового набора и дополнительные исследования","Core tasks and additional studies")}</span></summary>
         ${studyGuide()}
+        <section class="studyGuide"><h2>${t("Дополнительные исследования","Additional studies")}</h2>
+          ${researchStudies.map(s=>`<details class="studyEntry"><summary><span>${s.name}</span>${esc(t(...s.question))}</summary><div class="science"><p>${esc(t(...s.example))}</p><p>${esc(t(...s.limits))}</p></div><a class="allPosts" href="${modelLink(s.slug)}">${t("Открыть исследование","Read study")} · ${s.name}</a></details>`).join("")}
+        </section>
       </details>
       <div class="blogTools"><select id="topic" aria-label="${t("Область","Domain")}"><option value="">${t("Все области","All domains")}</option>
       ${Object.entries(families).map(([k,v])=>`<option value="${k}">${t(...v)}</option>`).join("")}</select>
-      <input id="postSearch" type="search" placeholder="${t("Название, ID или архитектура","Name, ID or architecture")}" aria-label="${t("Поиск модели","Find a model")}"></div>
-      <div id="postList" class="taskGrid">${taskCards()}</div><div class="packages"></div>`;
+      <input id="postSearch" type="search" placeholder="${t("Задача, модель или конкурент","Task, model or competitor")}" aria-label="${t("Поиск модели","Find a model")}"></div>
+      <p id="modelCount" aria-live="polite"></p><div id="postList" class="taskGrid">${taskCards()}</div><div class="packages"></div>`;
     function filter(){
       const q=$("#postSearch").value.trim().toLowerCase(),topic=$("#topic").value;
       let count=0;
@@ -117,9 +128,10 @@ function showModels(root,slug){
         if(!row.hidden)count++;
       }
       root.querySelector(".empty").hidden=count>0;
+      $("#modelCount").textContent=t("Показано карточек","Cards shown")+" · "+count+" / "+(researchStudies.length+tasks.length);
     }
     $("#postList").insertAdjacentHTML("beforeend",`<p class="empty" role="status" hidden>${t("Нет моделей","No models found")}</p>`);
-    $("#topic").onchange=filter;$("#postSearch").oninput=filter;
+    $("#topic").onchange=filter;$("#postSearch").oninput=filter;filter();
     return;
   }
   const task=tasks.find(x=>x.slug===slug);
@@ -139,6 +151,7 @@ function showModels(root,slug){
     <h3>${t("Сравнение","Evaluation")}</h3>
     ${task.rows.map(modelComparison).join("")}
     <p>${t(...task.note)}</p>
+    ${comparisonGuide()}
     ${task.post?`<a href="${blogLink(task.post)}">${t("Исследование Solv","Solv study")}</a>`:""}
     <p class="hint">${t("Источник","Source")} · ${source?`<a href="${esc(source.source_url)}">${esc(source.title)}</a> · ${esc(source.terms.license)}`:"MegaScale · SOURCE_NOTICE.md"}</p>
     ${task.slug==="solv"?solvExamples():""}
@@ -162,13 +175,18 @@ function solvExamples(){
 }
 
 function higherIsBetter(key){
-  return ["within10","AUROC","AP","Spearman"].includes(key);
+  return ["within10","AUROC","AP","Spearman","F1","Top-1","Exact","Accuracy"].includes(key);
 }
 function direction(key){
   return higherIsBetter(key)?t("Чем больше, тем лучше","Higher is better"):t("Чем меньше, тем лучше","Lower is better");
 }
 function metricDescription(key){
   return t(...{
+    F1:["Баланс точности и полноты. Теряем баллы и за пропуски, и за ложные срабатывания.","Balances precision and recall. Misses and false positives both lower the score."],
+    "Top-1":["Доля случаев, когда первый вариант совпал с ответом в архиве.","Fraction of first choices matching the archive."],
+    Exact:["Доля рисунков с точным совпадением структуры. Пропущенные ответы считаются ошибками.","Fraction of drawings matched exactly. Missing answers count as errors."],
+    Accuracy:["Доля изображений, для которых модель правильно назвала класс.","Fraction of images assigned the correct class."],
+    Regret:["Сколько полезности в среднем потеряно по сравнению с лучшим вариантом по измерениям.","Mean utility lost relative to the best measured option."],
     MAE:["Средняя величина ошибки. Завышенные и заниженные прогнозы учитываются одинаково.","Average size of the error. Overestimates and underestimates count equally."],
     rmse:["Среднеквадратичная ошибка. Крупные ошибки сильнее влияют на результат, чем при расчёте MAE.","Large errors count more heavily than they do in MAE."],
     group_mae:["Сначала считаем среднюю ошибку для каждого каркаса. Затем усредняем по каркасам, чтобы большие группы не перевешивали маленькие.","We average errors within each scaffold, then give every scaffold equal weight regardless of group size."],
@@ -182,7 +200,12 @@ function metricDescription(key){
 }
 function modelComparison([metric,m,val,ref,v]){
   const label={Single:t("Одна модель","Single model"),Ensemble:t("Ансамбль","Ensemble"),Candidate:t("Кандидат","Candidate"),Separate:t("Раздельное обучение","Separate training")};
-  return `<div class="metricBox"><div><b>${metric}</b> · ${direction(metric)}<p>${metricDescription(metric)}</p></div>
-    <span>MiniMol · ${label[m]||m}<strong>${fmt(val,5)}</strong></span>
-    <span>${t("Для сравнения","Reference")} · ${label[ref]||ref}<strong>${fmt(v,5)}</strong></span></div>`;
+  const own=label[m]||m,other=label[ref]||ref;
+  const first=(val>v)===higherIsBetter(metric);
+  const number=n=>["Exact","Top-1","Accuracy"].includes(metric)?fmt(n*100,2)+"%":fmt(n,5);
+  const leader=val===v?t("Равные значения","Equal scores"):t("По этой метрике впереди","Ahead on this metric")+" · "+(first?"Minimol "+own:other);
+  return `<div class="metricBox"><div><b>${metric==="rmse"?"RMSE":metric}</b> · ${direction(metric)}<p>${metricDescription(metric)}</p></div>
+    <span>Minimol · ${own}<strong>${number(val)}</strong></span>
+    <span>${t("Сравнение","Reference")} · ${other}<strong>${number(v)}</strong></span>
+    <small>${leader}</small></div>`;
 }
