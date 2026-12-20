@@ -1,6 +1,7 @@
 // A task is the entry point. Existing experiment hashes remain shareable.
 function benchmarkGroups(){
   return [
+    {label:t("Сводка","Overview"),items:[["overview",t("Сравнения по задачам","Comparisons by task")]]},
     {label:t("Растворимость","Solubility"),slug:"mix",items:[
       ["mix",t("Растворимость в воде · 13 методов","Water solubility · 13 methods")],
       ["benchmark",t("Новые структуры и большая масса · MolShift","Unseen structures and high mass · MolShift")],
@@ -22,7 +23,7 @@ function benchmarkGroups(){
       ["cell",t("Классификация клеток крови","Blood cell classification")],
       ["vision",t("Распознавание молекулярных структур","Molecular drawing recognition")]]},
     {label:t("Агенты","Agents"),items:[["agents",t("Проверка работы агентов","Agent evaluation")]]},
-    {label:t("Сводка","Overview"),items:[["overview",t("Сравнения по задачам","Comparisons by task")]]}
+
   ];
 }
 function benchHref(key){
@@ -54,8 +55,8 @@ function benchmarkPreview(key){
       question:t(...card.question)};
   }
   if(key==="adme7"){
-    const d=adme7Study.lipophilicity_astrazeneca.archive;
-    return {card,source:"AstraZeneca · logD · "+fmt(d.n,0),row:["MAE","ADME-7",d.metrics.adme7.mae,"Chemprop-8",d.metrics.chemprop.mae],
+    const [n,a,b]=sevenChecks.cv.lipophilicity_astrazeneca;
+    return {card,source:"AstraZeneca · logD · "+fmt(n,0)+t(" · 5 частей"," · 5 folds"),row:["MAE","ADME-7",a,"Chemprop-8",b],
       question:t("Как точно модель оценивает липофильность?","How accurately can the model predict lipophilicity?")};
   }
   const {source,rows}=benchmarkCases()[key];
@@ -1467,7 +1468,7 @@ function renderSevenChecks(names){
     t("Для внешней проверки использовали открытую обучающую часть ExpansionRx. На ней мы только проверяли модели. Исключили 59 совпадений по молекуле или каркасу.",
     "We used the public training portion of ExpansionRx only for external evaluation, excluding 59 parent or scaffold matches.");
   const heading=cv?[t("Свойство","Property"),t("Строки","Rows"),"Minimol ADME-7","Chemprop-8",t("Части с меньшей MAE у ADME-7","Folds favoring ADME-7")]:
-    [t("Модель","Model"),"MAE ↓","RMSE ↓",t("Спирмен ↑","Spearman ↑")];
+    [t("Модель","Model"),"MAE","RMSE",t("Спирмен","Spearman")];
   const rows=cv?Object.entries(data).map(([k,[n,a,b,w]])=>[names[k],n,fmt(a,4),fmt(b,4),w+" / 5"]):
     Object.entries(data.metrics).sort((a,b)=>a[1].mae-b[1].mae).map(([k,v])=>[modelNames[k],fmt(v.mae,4),fmt(v.rmse,4),fmt(v.spearman,4)]);
   const details=cv?t("Для Caco-2 также проверили смесь ADME-7 и ExtraTrees. Она обошла Chemprop-8 в четырёх частях из пяти. Её MAE — ","For Caco-2 we also tested the ADME-7 and ExtraTrees blend. It beat Chemprop-8 on four folds. Its MAE was ")+fmt(sevenChecks.blend,4)+".":
@@ -1668,8 +1669,9 @@ function overviewRows(){
   for(const key of ["raw","caco2_wang","lipophilicity_astrazeneca"]){
     multi("adme7","ExpansionRx · "+(key==="raw"?t("Caco-2 · исходная шкала","Caco-2 · raw"):names[key]),named(sevenChecks[key].metrics),["mae","rmse","spearman"]);
   }
-  for(const [key,[,a,b]] of Object.entries(sevenChecks.cv)){
+  for(const [key,[n,a,b,folds]] of Object.entries(sevenChecks.cv)){
     add("adme7",names[key]+" · CV","MAE",[["MiniMol ADME-7",a,true],["Chemprop-8",b,false]]);
+    Object.assign(rows.at(-1),{property:key,n,folds});
   }
   for(const [i,metric] of ["MAE",metrics.spearman].entries()){
     add("trio","Biogen · PPBR",metric,trioExternalRows.map(row=>[row[0],row[i+1],isOurs(row[0])]),i===1,i===0);
@@ -1697,46 +1699,112 @@ function overviewRows(){
   return rows;
 }
 
+// Fixed comparisons for the front page. No best-of-model selection across rows.
+function overviewSummary(rows){
+  const first=key=>rows.find(r=>r.tab===key&&r.primary);
+  const cv=rows.filter(r=>r.property);
+  const fields=[
+    ["mrl",t("Загрузка рибосомами","Ribosome load"),t("На данных другого исследования, PERSIST, преимущество не подтвердилось.","Within Sugimoto. The advantage did not transfer to PERSIST.")],
+    ["reg",t("Активность ДНК","DNA activity"),t("По RMSE лучше Malinois. Тест использовали для повторных сравнений.","Malinois leads on RMSE. The test set was inspected repeatedly.")],
+    ["megascale",t("Стабильность белка","Protein stability"),t("По ранжированию лучше Ridge. Интервал разницы MAE включает ноль.","Ridge ranks variants better. The MAE difference interval includes zero.")],
+    ["mix",t("Растворимость","Solubility"),t("На архиве AqSolDB. Интервал разницы MAE включает ноль.","AqSolDB archive. The MAE difference interval includes zero.")],
+    ["vision",t("Чтение структур","Drawing recognition"),t("Точное совпадение структуры. Больше лучше.","Exact structure matches. Higher is better.")],
+    ["cell",t("Клетки крови","Blood cells"),t("Сравнение версий MiniMol по точности. Больше лучше. По AUROC лидирует версия без текста.","Accuracy across MiniMol versions. Higher is better. The image-only version leads on AUROC.")]
+  ];
+  return {cv,fields:fields.map(([key,title,note])=>({...first(key),title,source:key==="vision"?t("512 рисунков","512 drawings"):first(key).title,note}))};
+}
+
 function overviewBenchmark(panel){
   const rows=overviewRows();
-  const names=new Map(benchmarkGroups().flatMap(g=>g.items));
-  const labels={ahead:t("MiniMol впереди","MiniMol leads"),tie:t("Ничья","Tie"),behind:t("Другая модель впереди","Reference leads")};
-  const all=t("Все","All");
-  panel.innerHTML=`<h2>${t("Где MiniMol впереди?","Where does MiniMol lead?")}</h2>
-    <p class="lead">${t("В каждой строке сравниваем лучшую конфигурацию MiniMol с лучшим конкурентом из той же таблицы. Переключите метрику или набор, чтобы увидеть, где меняется лидер.","Each row compares the best MiniMol configuration with the best competitor in the same table. Change the metric scope or benchmark to see where the lead changes.")}</p>
-    <div class="board">
-      <div class="overviewFilters">
-        <label>${t("Эксперимент","Benchmark")}<select id="overviewStudy"><option value="">${all}</option>${[...names].filter(([key])=>rows.some(r=>r.tab===key)).map(([key,title])=>`<option value="${key}">${esc(title)}</option>`).join("")}</select></label>
-        <label>${t("Показатели","Measures")}<select id="overviewScope"><option value="first">${t("Первые метрики таблиц","First metric per table")}</option><option value="all">${t("Все метрики и запуски","All metrics and runs")}</option></select></label>
-        <label>${t("Результат","Result")}<select id="overviewResult"><option value="">${all}</option>${Object.entries(labels).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></label>
-      </div>
-      <div id="overviewCounts" aria-live="polite"></div>
-      <p class="hint">${t("Это число строк, а не независимых побед. Наборы пересекаются, модели в строках разные. Даже минимальная разница определяет порядок. Интервалы неопределённости смотрите в отчётах. На BloodMNIST сравниваются две версии MiniMol. Задания для агентов без соперника не включены.","Counts refer to rows, not independent wins. Datasets overlap and models vary by row. Even a small difference determines the order. See individual reports for uncertainty. BloodMNIST compares two MiniMol variants. Agent tasks without competitors are excluded.")}</p>
-      <div id="overviewList"></div>
-      <button class="secondary" id="overviewMore"></button>
-    </div>`;
-  let expanded=false;
-  function draw(){
-    const tab=$("#overviewStudy").value,scope=$("#overviewScope").value,filter=$("#overviewResult").value;
-    const pool=rows.filter(r=>(scope==="all"||r.primary)&&(!tab||tab===r.tab));
-    $("#overviewCounts").innerHTML=Object.entries(labels).map(([key,label])=>`<span class="${key}"><strong>${pool.filter(r=>r.result===key).length}</strong> ${label}</span>`).join("");
-    const visible=pool.filter(r=>!filter||r.result===filter);
-    $("#overviewList").innerHTML=visible.slice(0,expanded?visible.length:10).map(r=>{
-      const dir=r.goal===90?t("Ближе к 90%","Closer to 90%"):r.goal?t("Больше лучше","Higher is better"):t("Меньше лучше","Lower is better");
-      const digits=r.ours[1]===r.other[1]||fmt(r.ours[1],5)!==fmt(r.other[1],5)?5:8;
-      const value=v=>Number.isInteger(v)?fmt(v,0):fmt(v,digits);
-      return `<article class="overviewRow">
-        <div><a href="${r.tab==="benchmark"?"#benchmark":"#bench-"+r.tab}">${esc(names.get(r.tab))}</a>
-        <strong>${esc(r.title)}</strong><small>${esc(r.metric)} · ${dir}</small></div>
-        <div><small>MiniMol</small><span>${esc(r.ours[0])}</span><b>${value(r.ours[1])}</b></div>
-        <div><small>${t("Для сравнения","Reference")}</small><span>${esc(r.other[0])}</span><b>${value(r.other[1])}</b></div>
-        <strong class="${r.result}">${labels[r.result]}</strong>
-      </article>`;
-    }).join("")||`<p>${t("Нет сравнений с таким результатом.","No comparisons match this result.")}</p>`;
-    $("#overviewMore").hidden=visible.length<=10;
-    $("#overviewMore").textContent=expanded?t("Свернуть","Show fewer"):t("Все строки","Show all rows")+" · "+visible.length;
+  const {cv,fields}=overviewSummary(rows);
+  const groups=benchmarkGroups().filter(g=>g.slug);
+  const names=new Map(groups.flatMap(g=>g.items));
+  const outcomes={ahead:t("MiniMol впереди","MiniMol leads"),behind:t("Соперник впереди","Competitor leads"),tie:t("Ничья","Tie"),internal:t("Внутри MiniMol","Internal")};
+  const outcome=r=>r.tab==="cell"?"internal":r.result;
+  const directionFor=r=>r.goal===90?t("Ближе к 90%","Closer to 90%"):r.goal?t("Больше лучше","Higher is better"):t("Меньше лучше","Lower is better");
+  const wins=cv.filter(r=>r.result==="ahead").length;
+  function line(r){
+    const percent=r.goal===true;
+    const value=v=>fmt(v,percent?2:5)+(percent?"%":"");
+    const [model,x]=r.ours,[b,y]=r.other;
+    const a=model==="MiniMol Mix"?"Solv Mix":model;
+    const delta=percent?Math.abs(x-y):100*Math.abs(x-y)/Math.max(x,y);
+    const result=r.result==="tie"?outcomes.tie:percent?
+      (r.result==="ahead"?a:b)+" +"+fmt(delta,2)+t(" п. п."," pp"):
+      (r.result==="ahead"?a.replace(/^MiniMol /i,""):b)+t(" · MAE ниже на "," · MAE lower by ")+fmt(delta,2)+"%";
+    return `<article class="scoreLine" data-task="${r.tab}">
+      <div><a href="${benchHref(r.tab)}">${esc(r.title)}</a><small>${esc(r.source)}</small></div>
+      <div><small>${esc(a)}</small><b class="${r.result==="ahead"?"ahead":""}">${value(x)}</b></div>
+      <div><small>${esc(b)}</small><b class="${r.result==="behind"?"behind":""}">${value(y)}</b></div>
+      <div><strong class="${outcome(r)}">${esc(result)}</strong><small>${esc(r.note)}</small></div>
+    </article>`;
   }
-  for(const s of panel.querySelectorAll("select"))s.onchange=()=>{expanded=false;draw()};
-  $("#overviewMore").onclick=()=>{expanded=!expanded;draw()};
+  panel.innerHTML=`<h2>${t("Где MiniMol точнее?","Where is MiniMol more accurate?")}</h2>
+    <p class="lead">${t("Сравниваем модели на одних и тех же примерах внутри каждой строки. MAE показывает среднюю величину ошибки. Чем она меньше, тем лучше. У разных задач свои единицы измерения.","Each row compares models on the same examples. MAE measures the average size of an error. Lower is better. Units vary across tasks.")}</p>
+    <div class="scoreJump"><a href="#bench-adme7" id="cvJump">ADME-7 · ${wins} / ${cv.length} ${t("свойств с меньшей MAE, чем у Chemprop-8","properties with lower MAE than Chemprop-8")}</a>
+    <button id="allJump">${t("Открыть все сравнения","Browse all comparisons")}</button></div>
+    <div class="board scoreBoard">
+      <div class="scoreLine scoreHead"><span>${t("Задача и данные","Task and data")}</span><span>MiniMol</span><span>${t("Сравнение","Reference")}</span><span>${t("Кто впереди и на сколько","Who leads and by how much")}</span></div>
+      ${fields.map(line).join("")}
+    </div>
+    <div class="board scoreBoard" id="cvBoard">
+      <h3>${t("Семь свойств молекул","Seven molecular properties")} · ADME-7</h3>
+      <p>${t("Сравниваем одну и ту же пару моделей по всем семи свойствам. Для каждого свойства объединили прогнозы пяти частей проверки. В каждой части модель предсказывала значения для структур, исключённых из обучения.","The same two models are compared on all seven properties. Each MAE pools predictions across five folds. Each fold evaluates structures excluded from training.")}</p>
+      ${cv.map(r=>line({...r,title:propertyNames()[r.property],source:fmt(r.n,0)+t(" измерений"," measurements"),note:t("У ADME-7 меньше ошибка в ","ADME-7 has lower error in ")+r.folds+t(" из 5 частей."," of 5 folds.")})).join("")}
+      <a class="nanoLink" href="#bench-adme7">${t("Методика и внешние проверки ADME-7","ADME-7 methods and external checks")}</a>
+    </div>
+    <div id="allBoard" class="board">
+      <h3>${t("Все сравнения по направлениям","All comparisons by field")}</h3>
+      <p>${t("В одной задаче бывает несколько наборов данных, разбиений и моделей. Считаем строки таблиц. Они могут пересекаться. В каждой строке выбираем лучший результат с каждой стороны. Даже небольшая разница меняет лидера, статистическая значимость при подсчёте не проверяется.","A task can have multiple datasets, splits and models. Counts refer to table rows, which can overlap. We select the best score on each side per row. Even a small difference changes the leader. Counts do not test statistical significance.")}</p>
+      <div class="overviewFilters">
+        <label>${t("Эксперимент","Experiment")}<select id="overviewStudy"><option value="">${t("Все направления","All fields")}</option>${groups.map(g=>`<optgroup label="${g.label}"><option value="group-${g.slug}">${g.label} · ${t("все","all")}</option>${g.items.map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("")}</optgroup>`).join("")}</select></label>
+        <label>${t("Что учитываем","Scope")}<select id="overviewScope"><option value="first">${t("Первая метрика каждой таблицы","First metric per table")}</option><option value="all">${t("Все метрики и запуски","All metrics and runs")}</option></select></label>
+        <label>${t("Результат","Result")}<select id="overviewResult"><option value="">${t("Все результаты","All results")}</option>${Object.entries(outcomes).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></label>
+      </div>
+      <p class="hint">${t("В таблице ниже показаны все направления для выбранного набора метрик. Нажмите на число, чтобы открыть соответствующие строки.","The table covers all fields for the selected metric scope. Select a count to view its rows.")}</p>
+      <div id="fieldBreakdown"></div>
+      <div class="scoreJump"><strong id="rowTotal" aria-live="polite"></strong><button id="clearScores">${t("Сбросить фильтры","Reset filters")}</button></div>
+      <div id="overviewList"></div>
+    </div>`;
+  const scroll=id=>$(id).scrollIntoView({block:"start"});
+  $("#cvJump").onclick=e=>{e.preventDefault();scroll("#cvBoard")};
+  $("#allJump").onclick=()=>scroll("#allBoard");
+  const study=$("#overviewStudy"),scope=$("#overviewScope"),filter=$("#overviewResult");
+  const inGroup=(g,r)=>g.items.some(([key])=>key===r.tab);
+  function draw(){
+    const base=rows.filter(r=>scope.value==="all"||r.primary);
+    const selected=groups.find(g=>"group-"+g.slug===study.value);
+    const visible=base.filter(r=>(selected?inGroup(selected,r):!study.value||study.value===r.tab)&&(!filter.value||outcome(r)===filter.value));
+    const cols=Object.keys(outcomes).filter(k=>base.some(r=>outcome(r)===k));
+    $("#fieldBreakdown").innerHTML=`<div class="fieldLine"><span>${t("Направление","Field")}</span>${cols.map(k=>`<span>${outcomes[k]}</span>`).join("")}</div>`+groups.map(g=>{
+      const part=base.filter(r=>inGroup(g,r));
+      return `<div class="fieldLine"><button data-group="${g.slug}">${g.label}</button>${cols.map(k=>{
+        const n=part.filter(r=>outcome(r)===k).length;
+        return n?`<button data-group="${g.slug}" data-outcome="${k}" class="${k}" aria-label="${g.label} · ${outcomes[k]} · ${n}">${n}</button>`:"<span>0</span>";
+      }).join("")}</div>`;
+    }).join("");
+    $("#fieldBreakdown").style.setProperty("--cols",cols.length);
+    $("#rowTotal").textContent=t("Показано строк","Rows shown")+" · "+visible.length+" / "+base.length;
+    $("#overviewList").innerHTML=groups.map(g=>{
+      const part=visible.filter(r=>inGroup(g,r));
+      if(!part.length)return "";
+      return `<details class="scoreGroup" ${study.value||filter.value?"open":""}><summary>${g.label} · ${part.length}</summary>`+part.map(r=>{
+        const digits=fmt(r.ours[1],5)===fmt(r.other[1],5)?8:5;
+        const value=v=>Number.isInteger(v)?fmt(v,0):fmt(v,digits);
+        return `<article class="overviewRow">
+          <div><a href="${benchHref(r.tab)}">${esc(names.get(r.tab))}</a><strong>${esc(r.title)}</strong><small>${esc(r.metric)} · ${directionFor(r)}</small></div>
+          <div><small>MiniMol</small><span>${esc(r.ours[0])}</span><b>${value(r.ours[1])}</b></div>
+          <div><small>${t("Для сравнения","Reference")}</small><span>${esc(r.other[0])}</span><b>${value(r.other[1])}</b></div>
+          <strong class="${outcome(r)}">${r.tab==="cell"?esc(r.result==="ahead"?r.ours[0]:r.other[0]):outcomes[r.result]}</strong>
+        </article>`;
+      }).join("")+"</details>";
+    }).join("")||`<p>${t("Нет сравнений с таким результатом.","No comparisons match this result.")}</p>`;
+  }
+  $("#fieldBreakdown").onclick=e=>{
+    const b=e.target.closest("button");if(!b)return;
+    study.value="group-"+b.dataset.group;filter.value=b.dataset.outcome||"";draw();scroll("#rowTotal");
+  };
+  $("#clearScores").onclick=()=>{study.value=filter.value="";scope.value="first";draw();scroll("#allBoard")};
+  for(const s of [study,scope,filter])s.onchange=draw;
   draw();
 }

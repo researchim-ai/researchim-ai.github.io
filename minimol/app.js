@@ -11,7 +11,7 @@ function page(){
   $("#app").innerHTML=`
     <header id="top"><div class="wrap head">
       <a class="brand" href="#top"><img src="${siteRoot||""}mark.svg" alt="" width="21" height="21">Minimol</a>
-      <nav><a id="modelsLink" href="${modelLink()}">${t("Модели","Models")}</a><a href="#bench-mix" data-bench-link>${t("Бенчмарки","Benchmarks")}</a><a href="#catalog">${t("Каталог","Catalog")}</a><a id="blogLink" href="${blogLink()}">${t("Блог","Blog")}</a><a href="#start">${t("Как начать","Get started")}</a></nav>
+      <nav><a id="modelsLink" href="${modelLink()}">${t("Модели","Models")}</a><a href="#bench-overview">${t("Бенчмарки","Benchmarks")}</a><a href="#catalog">${t("Каталог","Catalog")}</a><a id="blogLink" href="${blogLink()}">${t("Блог","Blog")}</a><a href="#start">${t("Как начать","Get started")}</a></nav>
       <div class="tools"><button id="lang" title="Русский / English">${en?"RU":"EN"}</button><a class="git" href="${repo}">${gh} GitHub</a></div>
     </div></header>
     <main id="home">
@@ -76,6 +76,10 @@ function page(){
       <a class="allPosts" href="${blogLink()}">${t("Все публикации","All posts")}</a>
     </section>
     <section class="wrap block" id="start"><div class="eyebrow">04 &nbsp; / &nbsp; Quickstart</div>
+      <h2>${t('Попробуйте модели на CPU','Try the models on CPU')}</h2>
+      <p class="lead">${t('Если у вас есть локальный архив minimol-featured.zip, распакуйте его и установите пакет по инструкции в README. Из папки с README запустите Studio и откройте в браузере адрес 127.0.0.1:8765.','If you have the local minimol-featured.zip archive, unpack it and follow its README to install the package. Run Studio from the README folder and open 127.0.0.1:8765 in a browser.')}</p>
+      <pre><code>python -m minimol.featured --models models serve</code></pre>
+      <p>${t('В Studio доступны Solv Mix, ADME-7, MegaScale и MRL. На этом сайте показаны результаты экспериментов. Файлы моделей хранятся отдельно.','Studio includes Solv Mix, ADME-7, MegaScale and MRL. This site displays experiment results. Model files are stored separately.')}</p>
       <h2>${t("Свой эксперимент","Run an experiment")}</h2>
       <p class="lead">${t('В окружении проекта из корня репозитория подготовьте разбиения. Положите <a href="https://dataverse.harvard.edu/api/access/datafile/4426004">архив TDC</a> в data/raw/tdc_admet/admet_group.zip. Используйте новые каталоги для каждого запуска.','Use the project environment from the repository root. Save the <a href="https://dataverse.harvard.edu/api/access/datafile/4426004">TDC archive</a> as data/raw/tdc_admet/admet_group.zip. Use fresh output directories.')}</p>
       <pre><code>python -m pip install -e ".[chem]"
