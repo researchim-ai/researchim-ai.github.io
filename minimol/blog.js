@@ -108,11 +108,11 @@ const posts = [
       ["Представьте, что у вас есть список веществ и нужно решить, какие из них измерить в лаборатории в первую очередь. Одно из свойств, которое поможет составить такой список, — растворимость. Она показывает, сколько вещества может раствориться в заданном объёме жидкости при определённых условиях.",
        "Imagine you have a list of compounds and need to decide which ones to measure first. One useful property is solubility, the amount that can dissolve in a given volume of liquid under specific conditions."],
       {heading:["Что видит модель","What the model sees"]},
-      ["Откройте главную страницу. Первым показан кофеин. Его можно вращать мышью, но для модели Solv ракурс значения не имеет. Она получает список атомов, связи между ними и восемь чисел, которые описывают свойства молекулы. Одно из них — молекулярная масса.",
-       "The first molecule on the home page is caffeine. You can rotate it, but the viewing angle makes no difference to Solv. The model uses atoms, the bonds between them and eight numerical properties, including molecular weight."],
+      ["Откройте карточку Solv и найдите кофеин в таблице примеров. Модель получает список атомов, связи между ними и восемь чисел, которые описывают свойства молекулы. Одно из них — молекулярная масса.",
+       "Find caffeine in the examples on the Solv model page. The model uses atoms, the bonds between them and eight numerical properties, including molecular weight."],
       {heading:["Почему ответ отрицательный","Why the answer is negative"]},
-      ["Под рисунком кофеина вы увидите сохранённый прогноз Solv около −0,61 logS. Растворимость разных веществ может различаться в миллионы раз, поэтому её удобно записывать на логарифмической шкале. Ноль на этой шкале означает 1 моль на литр, −1 означает 0,1 моль на литр, а −2 означает 0,01.",
-       "Under the caffeine diagram, the saved Solv prediction is about −0.61 logS. Solubilities can vary by a factor of millions, so we use a logarithmic scale. Zero means 1 mole per litre, −1 means 0.1 moles per litre and −2 means 0.01."],
+      ["В строке Caffeine вы увидите сохранённый прогноз Solv около −0,61 logS. Растворимость разных веществ может различаться в миллионы раз, поэтому её удобно записывать на логарифмической шкале. Ноль на этой шкале означает 1 моль на литр, −1 означает 0,1 моль на литр, а −2 означает 0,01.",
+       "In the Caffeine row, the saved Solv prediction is about −0.61 logS. Solubilities can vary by a factor of millions, so we use a logarithmic scale. Zero means 1 mole per litre, −1 means 0.1 moles per litre and −2 means 0.01."],
       ["Чтобы вернуться к привычной шкале концентрации, возведите 10 в степень −0,61. Получится примерно 0,25 моль/л. Это оценка модели. Температуру и кислотность конкретного раствора Solv на вход не получает.",
        "Raise 10 to the power of −0.61 to get roughly 0.25 moles per litre. That is the model’s estimate. Solv receives no information about the temperature or acidity of your particular solution."],
       {heading:["Как проверить прогноз","How to check a prediction"]},
@@ -255,7 +255,7 @@ function showPost(root,slug) {
 function navigate() {
   const route=blogRoute();
   if(siteRoot!==undefined && route){location.replace((route.models?modelLink:blogLink)(route.slug,route.english));return}
-  if(!scene||(route&&route.english!==en)){
+  if(!$("#home")||(route&&route.english!==en)){
     if(route)en=route.english;
     page();
   }

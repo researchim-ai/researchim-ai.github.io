@@ -1,27 +1,120 @@
-// Display the recorded studies separately. Each column has its own direction and units.
-function benchTabs(){
-  const tabs=[
-    ["benchmark","MolShift"],["bench-adme7","Minimol ADME-7"],["bench-trio","Minimol Trio"],["bench-dual","DualScale V2"],["bench-solubility",t("Растворимость · pH 7,4","Solubility · pH 7.4")],["bench-speed",t("Скорость","Efficiency")],
-    ["bench-vision","Vision"],["bench-risk",t("Надёжность","Reliability")],
-    ["bench-lipo",t("Липофильность","Lipophilicity")],["bench-caco","Caco-2"],["bench-ppbr","PPBR"],["bench-agents",t("Агенты","Agents")]
+// A task is the entry point. Existing experiment hashes remain shareable.
+function benchmarkGroups(){
+  return [
+    {label:t("Растворимость","Solubility"),slug:"mix",items:[
+      ["mix",t("Растворимость в воде · 13 методов","Water solubility · 13 methods")],
+      ["benchmark",t("Новые структуры и большая масса · MolShift","Unseen structures and high mass · MolShift")],
+      ["transfer",t("Проверка на четырёх источниках","Transfer across four sources")],
+      ["dual",t("Измерения при разном pH","Measurements at different pH")],
+      ["solubility",t("Растворимость при pH 7,4","Solubility at pH 7.4")],
+      ["risk",t("Надёжность на непохожих молекулах","Reliability on dissimilar molecules")],
+      ["speed",t("Скорость прогноза на CPU","CPU prediction speed")]]},
+    {label:t("Свойства молекул","Molecular properties"),slug:"adme7",items:[
+      ["adme7",t("Семь свойств · ADME-7","Seven properties · ADME-7")],
+      ["trio",t("Три свойства вместе · Trio","Three properties together · Trio")],
+      ["lipo",t("Липофильность · logD","Lipophilicity · logD")],
+      ["caco",t("Проницаемость · Caco-2","Permeability · Caco-2")],
+      ["ppbr",t("Связывание с белками плазмы","Plasma protein binding")]]},
+    {label:t("Белки","Proteins"),slug:"megascale",items:[["megascale",t("Стабильность белка","Protein stability")]]},
+    {label:t("РНК","RNA"),slug:"mrl",items:[["mrl",t("Число рибосом на мРНК","Ribosome load on mRNA")]]},
+    {label:t("ДНК","DNA"),slug:"reg",items:[["reg",t("Активность фрагментов ДНК","DNA fragment activity")]]},
+    {label:t("Изображения","Images"),slug:"cell",items:[
+      ["cell",t("Классификация клеток крови","Blood cell classification")],
+      ["vision",t("Распознавание молекулярных структур","Molecular drawing recognition")]]},
+    {label:t("Агенты","Agents"),items:[["agents",t("Проверка работы агентов","Agent evaluation")]]},
+    {label:t("Сводка","Overview"),items:[["overview",t("Сравнения по задачам","Comparisons by task")]]}
   ];
-  return '<div class="benchTabs">'+tabs.map(([id,label])=>
-    `<a href="#${id}">${label}</a>`).join("")+'</div>';
 }
-
-function selectBenchmark(){
-  const tab=[...document.querySelectorAll(".benchTabs a")].find(a=>a.hash===location.hash);
-  if(!tab && location.hash && location.hash!=="#top")return;
-  const key=tab?.hash.startsWith("#bench-") ? tab.hash.slice(7) : "";
+function benchHref(key){
+  return key==="benchmark"?"#benchmark":"#bench-"+key;
+}
+function benchTabs(){
+  const groups=benchmarkGroups();
+  return `<div class="benchTabs" role="group" aria-label="${t("Задача","Task")}">${groups.map(g=>
+    `<a href="${benchHref(g.items[0][0])}">${g.label}</a>`).join("")}</div>
+    <label class="benchPicker" hidden>${t("Что проверяем","Evaluation")}<select id="benchExperiment"></select></label>`;
+}
+function benchmarkCases(){
+  const cases={};
+  for(const [key,source] of [["megascale","MegaScale · 22 281"],["mrl","Sugimoto · 1 340"],["reg","Gosai · 62 582"],["cell","BloodMNIST"]]){
+    const card=featuredModels.find(m=>m.slug===key);
+    const task=tasks.find(m=>m.slug===key);
+    const study=researchStudies.find(m=>m.slug===key);
+    const values=task?task.rows:study.rows.filter(r=>key!=="reg"||r[2]==="OwnPair").map(r=>r.slice(1));
+    const rows=values.map(([metric,,value,ref,other])=>[metric,card.name,value,ref==="Image only"?t("Только изображение","Image only"):ref,other]);
+    cases[key]={card,source,rows,note:t(...(task?task.note:study.limits))};
+  }
+  return cases;
+}
+function benchmarkPreview(key){
+  const card=featuredModels.find(m=>m.slug===key);
+  if(key==="mix"){
+    const d=LAB.mix;
+    return {card,source:"AqSolDB · "+fmt(d.rows,0),row:["MAE","Solv Mix",d.scores["MiniMol Mix"].mae,"Chemprop-8",d.scores["Chemprop-8"].mae],
+      question:t(...card.question)};
+  }
+  if(key==="adme7"){
+    const d=adme7Study.lipophilicity_astrazeneca.archive;
+    return {card,source:"AstraZeneca · logD · "+fmt(d.n,0),row:["MAE","ADME-7",d.metrics.adme7.mae,"Chemprop-8",d.metrics.chemprop.mae],
+      question:t("Как точно модель оценивает липофильность?","How accurately can the model predict lipophilicity?")};
+  }
+  const {source,rows}=benchmarkCases()[key];
+  return {card,source,row:rows[0],question:t(...card.question)};
+}
+function showBenchPreview(key){
+  const {source,row,question}=benchmarkPreview(key);
+  const [metric,own,a,other,b]=row;
+  const number=v=>metric==="Accuracy"?fmt(v*100,2)+"%":fmt(v,5);
+  const label=metric==="Accuracy"?t("Точность","Accuracy"):t("Средняя ошибка (MAE)","Mean absolute error (MAE)");
+  for(const button of document.querySelectorAll("#subjects button"))button.setAttribute("aria-pressed",button.dataset.bench===key);
+  $("#benchPreview").innerHTML=`<h3>${question}</h3><div class="previewMeta">${source}</div>
+    <p>${label} · ${direction(metric)}</p>
+    <div class="previewValue"><span>MiniMol · ${own}</span><b>${number(a)}</b></div>
+    <div class="previewValue"><span>${other}</span><b>${number(b)}</b></div>`;
+  for(const link of document.querySelectorAll("[data-bench-link]"))link.href=benchHref(key);
+}
+function setupBenchPreview(){
+  $("#subjects").innerHTML=benchmarkGroups().filter(g=>g.slug).map(g=>`<button data-bench="${g.slug}">${g.label}</button>`).join("");
+  for(const btn of document.querySelectorAll("#subjects button")){
+    btn.onclick=()=>{
+      if(location.hash)history.replaceState(null,"","#top");
+      selectBenchmark(benchHref(btn.dataset.bench));
+    };
+  }
+  showBenchPreview("mix");
+}
+function caseBenchmark(panel,key){
+  const {card,source,rows,note}=benchmarkCases()[key];
+  panel.innerHTML=`<h2>${t(...card.title)}</h2><p class="lead">${t(...card.question)}</p>
+    <div class="board"><div class="eyebrow">${source}</div>
+    ${rows.map(modelComparison).join("")}<p>${note}</p>
+    <a class="nanoLink" href="${modelLink(key)}">${t("Подробнее о модели","Model details")} · ${card.name}</a></div>`;
+}
+function selectBenchmark(hash=location.hash){
+  const groups=benchmarkGroups();
+  const group=groups.find(g=>g.items.some(([key])=>benchHref(key)===hash));
+  if(!group&&hash&&hash!=="#top"&&$("#benchExperiment").options.length)return;
+  const active=group||groups[0];
+  const key=active.items.find(([k])=>benchHref(k)===hash)?.[0]||active.items[0][0];
   for(const a of document.querySelectorAll(".benchTabs a")){
-    if(a.hash===(tab?.hash||"#benchmark"))a.setAttribute("aria-current","true");
+    if(a.hash===benchHref(active.items[0][0]))a.setAttribute("aria-current","true");
     else a.removeAttribute("aria-current");
   }
-  $("#molshiftPanel").hidden=!!key;
+  const picker=$("#benchExperiment");
+  picker.parentElement.hidden=active.items.length<2;
+  picker.innerHTML=active.items.map(([k,label])=>`<option value="${k}">${label}</option>`).join("");
+  picker.value=key;
+  picker.onchange=()=>{location.hash=benchHref(picker.value)};
+  if(active.slug)showBenchPreview(active.slug);
+  $("#molshiftPanel").hidden=key!=="benchmark";
   const panel=$("#otherBench");
-  panel.hidden=!key;
-  if(!key)return;
+  panel.hidden=key==="benchmark";
+  if(panel.hidden)return;
+  if(["megascale","mrl","reg","cell"].includes(key))return caseBenchmark(panel,key);
   const report=(file)=>`<a class="nanoLink" href="${repo}/blob/main/docs/${file}.md">${t("Методика и результаты","Methods and results")}</a>`;
+  if(key==="overview")return overviewBenchmark(panel);
+  if(key==="mix")return mixBenchmark(panel,report);
+  if(key==="transfer")return transferBenchmark(panel,report);
   if(key==="adme7")return adme7Benchmark(panel,report);
   if(key==="trio")return trioBenchmark(panel,report);
   if(key==="dual")return dualBenchmark(panel,report);
@@ -38,6 +131,32 @@ function selectBenchmark(){
       ].map(([count,label])=>`<div><b>${count}</b>${label}</div>`).join("")}</div>${report("Agent_Challenge_Benchmark_v1")}`;
     return;
   }
+  const {studies,admeColumns}=simpleStudies();
+  const study=studies[key];
+  if(study.cols===admeColumns)study.note+=" "+t("×3 означает среднее трёх запусков. В MAE по молекулам каждая структура имеет равный вес, даже если её измеряли несколько раз.","×3 means the average of three runs. Molecule MAE weights each structure equally, even with repeated measurements.");
+  panel.innerHTML=`<h2>${study.title}</h2><p class="lead">${study.lead}</p>
+    <label class="benchPick">${t("Сравнить по показателю","Compare by")}<select id="benchMetric">${study.cols.map(([name],i)=>`<option value="${i}">${name}</option>`).join("")}</select></label>
+    <div id="benchResult" aria-live="polite"></div><p class="hint">${study.note}</p>
+    ${key==="vision"?`<details class="faq"><summary>${t("Что показали версии Minimol на всех 6 247 рисунках?","How did the Minimol versions perform on all 6,247 drawings?")}</summary><p>${t("Vision v4 распознала 2 580 структур, v5 справилась с 2 581. Новая версия исправила 141 ошибку, но потеряла 140 верных ответов. В полной выборке преобладает USPTO (4 858 рисунков), поэтому проценты нельзя напрямую сравнивать с таблицей выше.","Vision v4 recovered 2,580 structures and v5 recovered 2,581. The newer model fixed 141 misses and lost 140 correct answers. USPTO dominates the full set (4,858 drawings), so percentages are not directly comparable to the balanced table.")}</p></details>`:""}
+    ${report(study.doc)}`;
+  const select=$("#benchMetric");
+  function draw(){
+    const i=Number(select.value),[label,digits,goal]=study.cols[i];
+    const direction=g=>g===90?t("Ближе к 90%","Closer to 90%"):g?t("Больше лучше","Higher is better"):t("Меньше лучше","Lower is better");
+    const score=row=>goal===90?Math.abs(row[i+1]-90):row[i+1]*(goal?-1:1);
+    const rows=[...study.rows].sort((a,b)=>score(a)-score(b));
+    const max=Math.max(...rows.map(r=>r[i+1]));
+    $("#benchResult").innerHTML=`<strong>${label} · ${direction(goal)}</strong>
+      ${rows.map(r=>`<div class="benchBar"><span>${r[0]}</span><i style="width:${100*r[i+1]/max}%"></i><b>${fmt(r[i+1],digits)}</b></div>`).join("")}
+      <div class="benchScroll" tabindex="0"><table><thead><tr><th>${t("Модель","Model")}</th>${study.cols.map(([name,,g])=>`<th>${name}<small>${direction(g)}</small></th>`).join("")}</tr></thead>
+      <tbody>${rows.map(([name,...values])=>`<tr><th scope="row">${name}</th>${values.map((v,j)=>`<td class="${j===i?"picked":""}">${fmt(v,study.cols[j][1])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
+  select.onchange=draw;
+  draw();
+}
+
+// Document MAE, pooled MAE, median absolute error, mean within-assay Spearman.
+function simpleStudies(){
   const graph=Object.entries(nanoData.models).map(([id,m])=>[nanoNames[id],m]);
   const mae=[t("Ошибка MAE, logS","MAE, logS"),4];
   const rate=t("Совпадения, %","Exact matches, %");
@@ -89,30 +208,9 @@ function selectBenchmark(){
       doc:"MultiScale_V2"
     }
   };
-  const study=studies[key];
-  if(study.cols===admeColumns)study.note+=" "+t("×3 означает среднее трёх запусков. В MAE по молекулам каждая структура имеет равный вес, даже если её измеряли несколько раз.","×3 means the average of three runs. Molecule MAE weights each structure equally, even with repeated measurements.");
-  panel.innerHTML=`<h2>${study.title}</h2><p class="lead">${study.lead}</p>
-    <label class="benchPick">${t("Сравнить по показателю","Compare by")}<select id="benchMetric">${study.cols.map(([name],i)=>`<option value="${i}">${name}</option>`).join("")}</select></label>
-    <div id="benchResult" aria-live="polite"></div><p class="hint">${study.note}</p>
-    ${key==="vision"?`<details class="faq"><summary>${t("Что показали версии Minimol на всех 6 247 рисунках?","How did the Minimol versions perform on all 6,247 drawings?")}</summary><p>${t("Vision v4 распознала 2 580 структур, v5 справилась с 2 581. Новая версия исправила 141 ошибку, но потеряла 140 верных ответов. В полной выборке преобладает USPTO (4 858 рисунков), поэтому проценты нельзя напрямую сравнивать с таблицей выше.","Vision v4 recovered 2,580 structures and v5 recovered 2,581. The newer model fixed 141 misses and lost 140 correct answers. USPTO dominates the full set (4,858 drawings), so percentages are not directly comparable to the balanced table.")}</p></details>`:""}
-    ${report(study.doc)}`;
-  const select=$("#benchMetric");
-  function draw(){
-    const i=Number(select.value),[label,digits,goal]=study.cols[i];
-    const direction=g=>g===90?t("Ближе к 90%","Closer to 90%"):g?t("Больше лучше","Higher is better"):t("Меньше лучше","Lower is better");
-    const score=row=>goal===90?Math.abs(row[i+1]-90):row[i+1]*(goal?-1:1);
-    const rows=[...study.rows].sort((a,b)=>score(a)-score(b));
-    const max=Math.max(...rows.map(r=>r[i+1]));
-    $("#benchResult").innerHTML=`<strong>${label} · ${direction(goal)}</strong>
-      ${rows.map(r=>`<div class="benchBar"><span>${r[0]}</span><i style="width:${100*r[i+1]/max}%"></i><b>${fmt(r[i+1],digits)}</b></div>`).join("")}
-      <div class="benchScroll" tabindex="0"><table><thead><tr><th>${t("Модель","Model")}</th>${study.cols.map(([name,,g])=>`<th>${name}<small>${direction(g)}</small></th>`).join("")}</tr></thead>
-      <tbody>${rows.map(([name,...values])=>`<tr><th scope="row">${name}</th>${values.map((v,j)=>`<td class="${j===i?"picked":""}">${fmt(v,study.cols[j][1])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
-  }
-  select.onchange=draw;
-  draw();
+  return {studies,admeColumns};
 }
 
-// Document MAE, pooled MAE, median absolute error, mean within-assay Spearman.
 const solv74Scores={
   "pooled/RandomForest": [
     0.7047816332346225,
@@ -690,7 +788,7 @@ function trioBenchmark(panel,report){
     <p>${t("На 178 молекулах Biogen Trio снизила среднюю ошибку связывания с белками плазмы человека на 17% относительно Chemprop-8. Модели не дообучали на Biogen. Интервал разницы MAE составил от −3,60 до −1,14 процентного пункта при уровне доверия 98,33%.",
       "Across 178 Biogen molecules, Trio reduced mean absolute error for human plasma protein binding by 17% versus Chemprop-8. No model was fine-tuned on Biogen. The 98.33% interval for the MAE difference was −3.60 to −1.14 percentage points.")}</p>
     <div class="benchScroll" tabindex="0"><table id="trioExternal"><thead><tr><th>${t("Модель","Model")}</th><th>MAE<small>${t("Процентные пункты · меньше лучше","Percentage points · lower is better")}</small></th><th>${t("Спирмен","Spearman")}<small>${t("Больше лучше","Higher is better")}</small></th></tr></thead>
-    <tbody>${[["Minimol Trio",11.44944,0.79081],["Chemprop-8",13.80207,0.71099],["Minimol V2",14.09677,0.71413]].map(([name,mae,r])=>`<tr><th scope="row">${name}</th><td>${fmt(mae,3)}</td><td>${fmt(r,3)}</td></tr>`).join("")}</tbody></table></div>
+    <tbody>${trioExternalRows.map(([name,mae,r])=>`<tr><th scope="row">${name}</th><td>${fmt(mae,3)}</td><td>${fmt(r,3)}</td></tr>`).join("")}</tbody></table></div>
     <h3>${t("Четвёртое свойство · объём распределения","Fourth property · volume of distribution")}</h3>
     <p>${t("На 187 архивных измерениях Lombardo средняя абсолютная ошибка в log₁₀ объёма распределения (л/кг) у Chemprop-8 составила 0,328, у Trio с линейной моделью 0,361, у линейной модели только с дескрипторами 0,424. Меньше лучше. Разница между Trio и Chemprop-8 на этом наборе статистически неубедительна.",
       "On 187 archived Lombardo measurements, mean absolute error in log₁₀ volume of distribution (L/kg) was 0.328 for Chemprop-8, 0.361 for Trio with a linear model and 0.424 for descriptors alone. Lower is better. The difference between Trio and Chemprop-8 on this set is inconclusive.")}</p>
@@ -1133,17 +1231,8 @@ const adme7Study={
   }
 };
 function adme7Benchmark(panel,report){
-  const names={
-    lipophilicity_astrazeneca:t("Липофильность · logD","Lipophilicity · logD"),
-    caco2_wang:t("Проницаемость Caco-2 · логарифм","Caco-2 permeability · log"),
-    ppbr_az:t("Связывание с белками · п. п.","Protein binding · percentage points"),
-    vdss_lombardo:t("Объём распределения · log₁₀","Volume of distribution · log₁₀"),
-    half_life_obach:t("Период полувыведения · log₁₀","Half-life · log₁₀"),
-    clearance_hepatocyte_az:t("Клиренс в гепатоцитах · log₁₀","Hepatocyte clearance · log₁₀"),
-    clearance_microsome_az:t("Клиренс в микросомах · log₁₀","Microsomal clearance · log₁₀"),
-    biogen:t("Biogen · связывание с белками · п. п.","Biogen · protein binding · percentage points")
-  };
-  panel.innerHTML=`<h2>Minimol ADME-7</h2><a class="nanoLink" href="${modelLink('adme7')}">${t("Что означают семь прогнозов","What the seven predictions mean")}</a>
+  const names=propertyNames();
+  panel.innerHTML=`<h2>${t("Семь свойств молекулы","Seven molecular properties")}</h2><a class="nanoLink" href="${modelLink('adme7')}">${t("Что означают семь прогнозов","What the seven predictions mean")}</a>
     <p class="lead">${t("Одна сеть с 260 103 параметрами оценивает семь свойств молекулы. Сравниваем средние прогнозы трёх запусков каждой модели. Для каждого свойства обучили отдельный Chemprop-8.","One network with 260,103 parameters estimates seven molecular properties. Each score uses predictions averaged over three runs. We trained a separate Chemprop-8 for each property.")}</p>
     <aside class="sevenGuide">
       <strong>${t("Как читать прогнозы","How to interpret predictions")}</strong>
@@ -1389,4 +1478,265 @@ function renderSevenChecks(names){
   $("#sevenDetails").innerHTML=`<p>${note}</p><strong>${cv?t("MAE · меньше лучше","MAE · lower is better"):data.rows+t(" измерений · MAE и RMSE меньше лучше, Спирмен больше лучше"," measurements · lower MAE and RMSE are better, higher Spearman is better")}</strong>
     <div class="benchScroll" tabindex="0"><table><thead><tr>${heading.map(v=>`<th>${v}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(([name,...rest])=>`<tr><th scope="row">${name}</th>${rest.map(v=>`<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p>${details}</p>`;
+}
+
+// Identical five-member budgets. Do not pool logS errors with mole-fraction ranks.
+function transferBenchmark(panel,report,forest=false){
+  const data=forest?LAB.transfer.forest:LAB.transfer;
+  const methods=["V2","Nano","Mix","Chemprop"];
+  const labels=["MiniMol V2","MiniMol Nano","MiniMol Mix","Chemprop-8"].map(m=>m+(forest?"+ET":""));
+  const logs=[
+    ["archive",t("AqSolDB · архив","AqSolDB · archive")],
+    ["heavy",t("Из них от 500 Да","Archive subset ≥500 Da")],
+    ["solcbio","SolCbio3"],
+    ["unseen",t("Из них новые каркасы","SolCbio3 · unseen scaffolds")]
+  ];
+  const ranks=[
+    ["mixture","MixtureSolDB"],
+    ["outside",t("Из них вне BigSolDB","Subset outside BigSolDB")],
+    ["validation","BigSolDB · validation"],
+    ["train","BigSolDB · train"]
+  ];
+  function dataset(key,method){
+    const rank=data.rank[method==="Chemprop"?"V2":method];
+    return rank[key]||rank.bigsol[key];
+  }
+  function table(rows,ranking){
+    const heading=ranking?t("Спирмен · больше лучше","Spearman · higher is better"):t("MAE в logS · меньше лучше","MAE in logS · lower is better");
+    return `<div class="benchScroll" tabindex="0"><table><caption>${heading}</caption>
+      <thead><tr><th>${t("Набор","Dataset")}</th><th>N</th>${labels.map(m=>`<th>${m}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map(([key,title])=>{
+        const values=methods.map(m=>ranking?dataset(key,m).spearman[m]:data[key].scores[m].mae);
+        const best=ranking?Math.max(...values):Math.min(...values);
+        const cohort=ranking?dataset(key,"V2"):data[key];
+        return `<tr><th scope="row">${title}</th><td>${fmt(cohort.structures??cohort.connectivities??cohort.rows,0)}</td>${values.map(v=>v===best?`<td><strong>${fmt(v)}</strong></td>`:`<td>${fmt(v)}</td>`).join("")}</tr>`;
+      }).join("")}</tbody></table></div>`;
+  }
+  panel.innerHTML=`<h2>${t("Как меняется точность на других данных?","How well do models transfer?")}</h2>
+    <p class="lead">${t("Все сети обучены на одинаковых 7 964 записях AqSolDB. В каждой колонке усреднили прогнозы пяти сетей. Mix объединяет три V2 и две Nano.","All networks used the same 7,964 AqSolDB training rows. Each column averages five networks. Mix combines three V2 and two Nano networks.")}</p>
+    <div class="studies">
+      <button id="netOnly" aria-pressed="${!forest}">${t("Только сети","Networks only")}</button>
+      <button id="withForest" aria-pressed="${forest}">${t("Сети + ET-wide","Networks + ET-wide")}</button>
+    </div>
+    <p>${forest?t("50% прогноза дают пять сетей, 50% — общий лес ET-wide. Его заново обучили на тех же 7 964 записях. В последней колонке показан Chemprop-8+ET.","The five networks contribute 50% and a shared ET-wide forest contributes 50%. The forest was refit on the same 7,964 rows. The last column shows Chemprop-8+ET."):t("Прогноз каждой сети имеет одинаковый вес. Лес не используется.","Each network contributes equally. No forest is used.")}</p>
+    <div class="board">
+      <h3>${t("Насколько близок прогноз к измерению?","How close is the prediction to the measurement?")}</h3>
+      <p>${t("AqSolDB объединяет измерения в разных условиях. SolCbio3 измеряет собственную растворимость неионизированной формы. Из него исключили известные совпадения с AqSolDB. N показывает число записей в архиве или уникальных структур в SolCbio3.","AqSolDB combines measurements under varied conditions. SolCbio3 measures intrinsic solubility of the neutral form. Known AqSolDB overlaps were excluded. N counts archive rows or unique SolCbio3 structures.")}</p>
+      ${table(logs,false)}
+      <h3>${t("Сохраняется ли порядок веществ по растворимости?","Does the ordering by solubility hold?")}</h3>
+      <p>${t("В воде при 25 °C растворимость здесь дана в мольных долях. Сравниваем только порядок веществ. Значение 1 означает полное совпадение порядка. N показывает число уникальных структур.","These water measurements at 25 °C use mole fractions. We compare only the ranking of compounds. A score of 1 means perfect agreement. N counts unique structures.")}</p>
+      ${table(ranks,true)}
+      <p>${t("Жирным выделен лучший результат в строке. Наборы частично пересекаются и уже использовались для анализа. Небольшие различия могут быть случайными.","Bold marks the best value in each row. Cohorts overlap and have been studied before. Small differences may be due to chance.")}</p>
+      <details class="faq"><summary>${t("Насколько надёжна разница с Chemprop-8?","How certain are differences vs Chemprop-8?")}</summary>
+        <p>${t("95%-е интервалы разницы MiniMol минус Chemprop-8. Если интервал включает ноль, уверенного вывода нет. Для MAE лучше отрицательная разница, для Спирмена — положительная.","95% intervals for MiniMol minus Chemprop-8. Intervals spanning zero are inconclusive. Negative favors MiniMol for MAE, positive for Spearman.")}</p>
+        <div class="benchScroll" tabindex="0"><table><thead><tr><th>${t("Набор","Dataset")}</th>${labels.slice(0,3).map(m=>`<th>${m}</th>`).join("")}</tr></thead><tbody>
+        ${[...logs,...ranks].map(([key,title])=>`<tr><th scope="row">${title}</th>${methods.slice(0,3).map(m=>{
+          const ci=data[key]?data[key].scores[m].ci95:dataset(key,m).delta_ci95;
+          return `<td>[${ci.map(x=>fmt(x)).join(" … ")}]</td>`;
+        }).join("")}</tr>`).join("")}</tbody></table></div></details>
+      ${report("MolShift_V2_Transfer")}
+    </div>`;
+  for(const id of ["netOnly","withForest"]){
+    $("#"+id).onclick=()=>{
+      transferBenchmark(panel,report,id==="withForest");
+      $("#"+id).focus({preventScroll:true});
+    };
+  }
+}
+
+function mixBenchmark(panel,report){
+  const {training,rows,groups,scores}=LAB.mix;
+  const metrics={
+    mae:t("MAE · средняя абсолютная ошибка","MAE · mean absolute error"),
+    rmse:t("RMSE · сильнее учитывает крупные ошибки","RMSE · emphasizes large errors"),
+    p90:t("P90 · граница для 90% ошибок","P90 · 90th percentile absolute error"),
+    within_2x:t("Доля прогнозов в пределах двух раз","Share within a factor of two")
+  };
+  panel.innerHTML=`<h2>${t("Растворимость в воде","Aqueous solubility")}</h2>
+    <p class="lead">${t("Сколько вещества растворится в воде? В Solv Mix три сети V2 и две Nano дают один прогноз на CPU. Вместе у них 982 343 параметра. У пяти сетей Chemprop-8 их 1 603 505.","How much will dissolve in water? Solv Mix combines three V2 and two Nano networks to make one CPU prediction. They have 982,343 parameters in total, versus 1,603,505 for five Chemprop-8 networks.")}</p>
+    <div class="board">
+      <div class="eyebrow">AqSolDB · ${fmt(training,0)} ${t("для обучения","training rows")} · ${fmt(rows,0)} ${t("для проверки","evaluation rows")} · ${fmt(groups,0)} ${t("групп","groups")}</div>
+      <div class="benchPick"><label>${t("Сравнить по метрике","Compare by metric")}
+        <select id="mixMetric">${Object.entries(metrics).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></label></div>
+      <div id="mixRanks" aria-live="polite"></div>
+      <p>${t("Архив уже использовался в исследованиях. Разница MAE между Mix и Chemprop-8 составляет −0,01166. 95%-й интервал от −0,02822 до +0,00193 включает ноль. Надёжное преимущество пока не доказано.","This archive has been examined before. Mix minus Chemprop-8 MAE is −0.01166. The 95% interval from −0.02822 to +0.00193 spans zero. The lead is inconclusive.")}</p>
+      <details class="faq"><summary>${t("Что именно сравнивали?","What was compared?")}</summary><p>${t("Все методы получили одни и те же обучающие строки. Сети и XGBoost усредняют по пять запусков. В смесях +ET половину прогноза даёт общий лес ET-wide. Для трёх неподдерживаемых структур все методы вернули медиану обучения. Оценка относится к этим конфигурациям и этому архиву.","All methods used the same training rows. Neural models and XGBoost average five runs each. In +ET blends half the prediction comes from a shared ET-wide forest. All methods used the training median for three unsupported structures. Results apply to these configurations on this archive.")}</p></details>
+      <div class="studyLinks"><a href="${modelLink('mix')}">${t("Карточка модели","Model card")}</a><a href="#bench-transfer">${t("Проверка на других данных","Other datasets")}</a></div>
+      ${report("Solv_Mix")}
+    </div>`;
+  function draw(){
+    const k=$("#mixMetric").value,higher=k==="within_2x";
+    const ranked=Object.entries(scores).sort((a,b)=>(a[1][k]-b[1][k])*(higher?-1:1));
+    const guide=higher?t("Больше лучше. Прогноз отличается от измерения не более чем вдвое.","Higher is better. The prediction is within a factor of two of the measurement."):t("Меньше лучше. Единица logS соответствует расхождению в 10 раз.","Lower is better. One logS unit means a tenfold difference.");
+    $("#mixRanks").innerHTML=`<p><strong>${guide}</strong></p><div class="benchScroll" tabindex="0"><table>
+      <thead><tr><th>${t("Метод","Method")}</th><th>${higher?"%":k.toUpperCase()+" · logS"}</th></tr></thead>
+      <tbody>${ranked.map(([name,v],i)=>`<tr><th scope="row">${i+1}. ${esc(name)}</th><td class="${name==="MiniMol Mix"?"picked":""}">${higher?fmt(v[k]*100,2)+"%":fmt(v[k],5)}</td></tr>`).join("")}</tbody>
+    </table></div>`;
+  }
+  $("#mixMetric").onchange=draw;
+  draw();
+}
+
+function propertyNames(){
+  return {
+    lipophilicity_astrazeneca:t("Липофильность · logD","Lipophilicity · logD"),
+    caco2_wang:t("Проницаемость Caco-2 · логарифм","Caco-2 permeability · log"),
+    ppbr_az:t("Связывание с белками · п. п.","Protein binding · percentage points"),
+    vdss_lombardo:t("Объём распределения · log₁₀","Volume of distribution · log₁₀"),
+    half_life_obach:t("Период полувыведения · log₁₀","Half-life · log₁₀"),
+    clearance_hepatocyte_az:t("Клиренс в гепатоцитах · log₁₀","Hepatocyte clearance · log₁₀"),
+    clearance_microsome_az:t("Клиренс в микросомах · log₁₀","Microsomal clearance · log₁₀"),
+    biogen:t("Biogen · связывание с белками · п. п.","Biogen · protein binding · percentage points")
+  };
+}
+
+const trioExternalRows=[["Minimol Trio",11.44944,0.79081],["Chemprop-8",13.80207,0.71099],["Minimol V2",14.09677,0.71413]];
+
+// Each row is a separate comparison. Never pool values across cohorts.
+function compareLeaders(entries,goal=false){
+  const cost=v=>goal===90?Math.abs(v-90):goal?-v:v;
+  if(entries.some(([,value])=>!Number.isFinite(value)))throw Error("Non-finite score");
+  function best(own){
+    const group=entries.filter(([, ,isOwn])=>isOwn===own);
+    if(!group.length)throw Error("Missing comparison group");
+    return group.sort((a,b)=>cost(a[1])-cost(b[1]))[0];
+  }
+  const ours=best(true),other=best(false);
+  const gap=cost(other[1])-cost(ours[1]);
+  return {ours,other,result:Math.abs(gap)<1e-12?"tie":gap>0?"ahead":"behind",goal};
+}
+
+function overviewRows(){
+  const rows=[];
+  const add=(tab,title,metric,entries,goal=false,primary=true)=>{
+    rows.push({tab,title,metric,primary,...compareLeaders(entries,goal)});
+  };
+  const names=propertyNames();
+  const metrics={mae:"MAE",rmse:"RMSE",spearman:t("Спирмен","Spearman"),p90:"P90",
+    identity_mae:t("MAE по молекулам","Molecule MAE"),group_mae:t("MAE по группам","Group MAE"),
+    within10:t("В пределах 10 раз, %","Within 10×, %"),within_2x:t("В пределах 2 раз, %","Within 2×, %")};
+  const miniNames=miniMolMethods();
+  const isOurs=name=>/^minimol /i.test(name)||miniNames.has(name);
+  function multi(tab,title,scores,keys){
+    for(const key of keys){
+      const high=["spearman","within10","within_2x"].includes(key);
+      const scale=key.startsWith("within")?100:1;
+      add(tab,title,metrics[key],Object.entries(scores).map(([m,v])=>[m,v[key]*scale,isOurs(m)]),high,key===keys[0]);
+    }
+  }
+  multi("mix","AqSolDB · 1 997",LAB.mix.scores,["mae","rmse","p90","within_2x"]);
+  const networkNames={V2:"MiniMol V2",Nano:"MiniMol Nano",Mix:"MiniMol Mix",Chemprop:"Chemprop-8"};
+  for(const forest of [false,true]){
+    const data=forest?LAB.transfer.forest:LAB.transfer;
+    const label=forest?" + ET-wide":t(" · без леса"," · networks only");
+    const methods=Object.entries(networkNames);
+    for(const [key,title] of [["archive","AqSolDB"],["heavy","AqSolDB ≥500 Da"],["solcbio","SolCbio3"],["unseen",t("SolCbio3 · новые каркасы","SolCbio3 · unseen scaffolds")]]){
+      add("transfer",title+label,"MAE",methods.map(([id,m])=>[m+(forest?"+ET":""),data[key].scores[id].mae,id!=="Chemprop"]));
+    }
+    for(const [key,title] of [["mixture","MixtureSolDB"],["outside",t("MixtureSolDB вне BigSolDB","MixtureSolDB outside BigSolDB")],["validation","BigSolDB · validation"],["train","BigSolDB · train"]]){
+      add("transfer",title+label,metrics.spearman,methods.map(([id,m])=>{
+        const rank=data.rank[id==="Chemprop"?"V2":id];
+        return [m+(forest?"+ET":""),(rank[key]||rank.bigsol[key]).spearman[id],id!=="Chemprop"];
+      }),true);
+    }
+  }
+  for(const [key,track] of [["scaffold",t("Новые каркасы","Unseen scaffolds")],["high_mass",t("Большая масса","High mass")]]){
+    for(const slice of ["all","distant"]){
+      const label=track+(slice==="all"?"":t(" · низкое сходство"," · low similarity"));
+      multi("benchmark",label+t(" · 32 метода"," · 32 methods"),{...LAB.board[key][slice].scores,...LAB.blends[key][slice].seed11.scores},["mae","rmse","group_mae","p90","within10"]);
+      const blends=Object.entries(LAB.blends[key][slice].scores);
+      for(const field of ["mae","graph_mae"]){
+        const et=field==="mae";
+        add("benchmark",label+(et?" · ×3 + ET":" · ×3"),"MAE",blends.map(([m,v])=>[et?m:m.slice(0,-3),v[field],m!=="Chemprop-8+ET"]));
+      }
+      LAB.blendSeeds.forEach((seed,i)=>add("benchmark",label+" · seed "+seed+" + ET","MAE",blends.map(([m,v])=>[m,v.seed_mae[i],m!=="Chemprop-8+ET"]),false,false));
+    }
+    add("benchmark",track+t(" · среднее 3 ошибок"," · mean of 3 errors"),"MAE",Object.entries(LAB.stability[key]).map(([m,v])=>[m,v,isOurs(m)]));
+  }
+  const labels={adme7:"MiniMol ADME-7",trio:"MiniMol Trio",chemprop:"Chemprop-8",chem:"Chemprop-8",trees:"ExtraTrees",blend:"MiniMol ADME-7 + ExtraTrees",single:"MiniMol V2",joint:"MiniMol Trio",continued:"MiniMol V2 · FT",transfer:"MiniMol Trio · FT"};
+  const named=values=>Object.fromEntries(Object.entries(values).map(([k,v])=>[labels[k],v]));
+  for(const [tab,data] of [["adme7",adme7Study],["trio",trioMetrics]]){
+    for(const [key,task] of Object.entries(data)){
+      for(const split of ["archive","external","validation"]){
+        const group=task[split];
+        if(!group?.metrics)continue;
+        const splitLabel={archive:t("архив","archive"),external:t("внешний набор","external"),validation:t("валидация","validation")};
+        multi(tab,names[key]+" · "+splitLabel[split],named(group.metrics),tab==="trio"?["mae","identity_mae","rmse","spearman"]:["mae","rmse","spearman"]);
+      }
+    }
+  }
+  for(const key of ["raw","caco2_wang","lipophilicity_astrazeneca"]){
+    multi("adme7","ExpansionRx · "+(key==="raw"?t("Caco-2 · исходная шкала","Caco-2 · raw"):names[key]),named(sevenChecks[key].metrics),["mae","rmse","spearman"]);
+  }
+  for(const [key,[,a,b]] of Object.entries(sevenChecks.cv)){
+    add("adme7",names[key]+" · CV","MAE",[["MiniMol ADME-7",a,true],["Chemprop-8",b,false]]);
+  }
+  for(const [i,metric] of ["MAE",metrics.spearman].entries()){
+    add("trio","Biogen · PPBR",metric,trioExternalRows.map(row=>[row[0],row[i+1],isOurs(row[0])]),i===1,i===0);
+  }
+  add("trio","Lombardo · VDss","MAE",[["MiniMol Trio + Ridge",.36071,true],["Chemprop-8",.32811,false],["Ridge",.42449,false]]);
+  for(const [id,title] of [["biogen","Biogen · pH 6.8"],["transfer","ChEMBL · pH 6.8"],["replication","ChEMBL · pH 7.4 + logP"]]){
+    const mix=id==="replication";
+    add("dual",title,mix?t("MAE по документам","Document MAE"):"MAE",Object.entries(dualResults[id].metrics).map(([k,v])=>[k==="chemprop"?(mix?"Chemprop + logP":"Chemprop-8 Series"):"DualScale "+k+(mix?" + logP":""),mix?v.paper_mae:v.mae,k!=="chemprop"]));
+  }
+  const phMetrics=[t("MAE по документам","Document MAE"),t("MAE по измерениям","Measurement MAE"),t("Медианная ошибка","Median absolute error"),metrics.spearman];
+  phMetrics.forEach((metric,i)=>add("solubility","ChEMBL · pH 7.4",metric,Object.entries(solv74Scores).map(([name,v])=>{
+    const label={blend:"MiniMol Hybrid",DualScale:"MiniMol DualScale"}[name];
+    return [label||name,v[i],!!label];
+  }),i===3,i===0));
+  for(const [key,study] of Object.entries(simpleStudies().studies)){
+    study.cols.forEach(([metric,,goal],i)=>add(key,study.title,metric,study.rows.map(row=>[row[0],row[i+1],isOurs(row[0])]),goal,i===0));
+  }
+  for(const [key,d] of Object.entries(benchmarkCases())){
+    d.rows.forEach(([metric,name,v,ref,r],i)=>{
+      const factor=metric==="Accuracy"?100:1;
+      const label=metric==="Accuracy"?t("Точность, %","Accuracy, %"):metric==="rmse"?"RMSE":metric;
+      add(key,d.source,label,[[name,v*factor,true],[ref,r*factor,false]],higherIsBetter(metric),i===0);
+    });
+  }
+  return rows;
+}
+
+function overviewBenchmark(panel){
+  const rows=overviewRows();
+  const names=new Map(benchmarkGroups().flatMap(g=>g.items));
+  const labels={ahead:t("MiniMol впереди","MiniMol leads"),tie:t("Ничья","Tie"),behind:t("Другая модель впереди","Reference leads")};
+  const all=t("Все","All");
+  panel.innerHTML=`<h2>${t("Где MiniMol впереди?","Where does MiniMol lead?")}</h2>
+    <p class="lead">${t("В каждой строке сравниваем лучшую конфигурацию MiniMol с лучшим конкурентом из той же таблицы. Переключите метрику или набор, чтобы увидеть, где меняется лидер.","Each row compares the best MiniMol configuration with the best competitor in the same table. Change the metric scope or benchmark to see where the lead changes.")}</p>
+    <div class="board">
+      <div class="overviewFilters">
+        <label>${t("Эксперимент","Benchmark")}<select id="overviewStudy"><option value="">${all}</option>${[...names].filter(([key])=>rows.some(r=>r.tab===key)).map(([key,title])=>`<option value="${key}">${esc(title)}</option>`).join("")}</select></label>
+        <label>${t("Показатели","Measures")}<select id="overviewScope"><option value="first">${t("Первые метрики таблиц","First metric per table")}</option><option value="all">${t("Все метрики и запуски","All metrics and runs")}</option></select></label>
+        <label>${t("Результат","Result")}<select id="overviewResult"><option value="">${all}</option>${Object.entries(labels).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></label>
+      </div>
+      <div id="overviewCounts" aria-live="polite"></div>
+      <p class="hint">${t("Это число строк, а не независимых побед. Наборы пересекаются, модели в строках разные. Даже минимальная разница определяет порядок. Интервалы неопределённости смотрите в отчётах. На BloodMNIST сравниваются две версии MiniMol. Задания для агентов без соперника не включены.","Counts refer to rows, not independent wins. Datasets overlap and models vary by row. Even a small difference determines the order. See individual reports for uncertainty. BloodMNIST compares two MiniMol variants. Agent tasks without competitors are excluded.")}</p>
+      <div id="overviewList"></div>
+      <button class="secondary" id="overviewMore"></button>
+    </div>`;
+  let expanded=false;
+  function draw(){
+    const tab=$("#overviewStudy").value,scope=$("#overviewScope").value,filter=$("#overviewResult").value;
+    const pool=rows.filter(r=>(scope==="all"||r.primary)&&(!tab||tab===r.tab));
+    $("#overviewCounts").innerHTML=Object.entries(labels).map(([key,label])=>`<span class="${key}"><strong>${pool.filter(r=>r.result===key).length}</strong> ${label}</span>`).join("");
+    const visible=pool.filter(r=>!filter||r.result===filter);
+    $("#overviewList").innerHTML=visible.slice(0,expanded?visible.length:10).map(r=>{
+      const dir=r.goal===90?t("Ближе к 90%","Closer to 90%"):r.goal?t("Больше лучше","Higher is better"):t("Меньше лучше","Lower is better");
+      const digits=r.ours[1]===r.other[1]||fmt(r.ours[1],5)!==fmt(r.other[1],5)?5:8;
+      const value=v=>Number.isInteger(v)?fmt(v,0):fmt(v,digits);
+      return `<article class="overviewRow">
+        <div><a href="${r.tab==="benchmark"?"#benchmark":"#bench-"+r.tab}">${esc(names.get(r.tab))}</a>
+        <strong>${esc(r.title)}</strong><small>${esc(r.metric)} · ${dir}</small></div>
+        <div><small>MiniMol</small><span>${esc(r.ours[0])}</span><b>${value(r.ours[1])}</b></div>
+        <div><small>${t("Для сравнения","Reference")}</small><span>${esc(r.other[0])}</span><b>${value(r.other[1])}</b></div>
+        <strong class="${r.result}">${labels[r.result]}</strong>
+      </article>`;
+    }).join("")||`<p>${t("Нет сравнений с таким результатом.","No comparisons match this result.")}</p>`;
+    $("#overviewMore").hidden=visible.length<=10;
+    $("#overviewMore").textContent=expanded?t("Свернуть","Show fewer"):t("Все строки","Show all rows")+" · "+visible.length;
+  }
+  for(const s of panel.querySelectorAll("select"))s.onchange=()=>{expanded=false;draw()};
+  $("#overviewMore").onclick=()=>{expanded=!expanded;draw()};
+  draw();
 }

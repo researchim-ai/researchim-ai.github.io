@@ -87,6 +87,47 @@ function modelLink(slug="",english=en){
   if(siteRoot!==undefined)return siteRoot+(english?"en/":"")+"models/"+(slug?slug+"/":"")+"index.html";
   return "#models"+(slug?"/"+slug:"")+(english?"?lang=en":"");
 }
+// One entry point per use case. Package status is independent of benchmark rank.
+const featuredModels=[
+  {slug:"mix",name:"Solv Mix",status:"local",
+   title:["Растворимость в воде","Aqueous solubility"],
+   question:["Сколько вещества растворится в воде?","How much of a compound dissolves in water?"],
+   reason:["Лучшая средняя абсолютная ошибка среди 13 конфигураций на архиве AqSolDB. Отрыв от Chemprop-8 пока неубедителен.","Lowest mean absolute error of 13 configurations on the AqSolDB archive. The lead over Chemprop-8 is inconclusive."]},
+  {slug:"adme7",name:"ADME-7",status:"local",
+   title:["Семь свойств молекулы","Seven molecular properties"],
+   question:["Как вещество всасывается, распределяется и выводится?","How is a compound absorbed, distributed and cleared?"],
+   reason:["Один запуск даёт семь оценок по SMILES. На архиве ошибка ниже, чем у Chemprop-8, для шести свойств из семи.","One SMILES input gives seven estimates. Archive MAE was lower than Chemprop-8 on six of seven properties."]},
+  {slug:"megascale",name:"MegaScale",status:"rc5",
+   title:["Стабильность белка","Protein stability"],
+   question:["Как замена аминокислоты меняет стабильность короткого белка?","How does an amino acid substitution affect a short protein’s stability?"],
+   reason:["Проверили 22 281 вариант. Средняя ошибка немного ниже, чем у Ridge, но Ridge точнее ранжирует варианты.","Evaluated on 22,281 variants. Mean absolute error was slightly lower than Ridge, but Ridge ranked variants better."]},
+  {slug:"mrl",name:"MRL",status:"rc5",
+   title:["Рибосомы на мРНК","Ribosome load on mRNA"],
+   question:["Сколько рибосом в среднем связано с молекулой мРНК?","How many ribosomes are bound to an mRNA molecule on average?"],
+   reason:["Ансамбль точнее ExtraTrees на 1 340 примерах Sugimoto. На данных PERSIST преимущество не подтвердилось.","The ensemble beat ExtraTrees on 1,340 Sugimoto examples. The gain did not transfer to PERSIST."]},
+  {slug:"reg",name:"Reg · OwnPair",status:"study",
+   title:["Активность фрагментов ДНК","DNA fragment activity"],
+   question:["Как различается активность фрагмента ДНК в трёх клеточных линиях?","How does DNA fragment activity vary across three cell lines?"],
+   reason:["На данных Gosai средняя абсолютная ошибка на 1,71% ниже, чем у Malinois. По RMSE впереди Malinois.","Mean absolute error was 1.71% lower than Malinois on Gosai. Malinois led on RMSE."]},
+  {slug:"cell",name:"Cell · Image + Text",status:"study",
+   title:["Тип клетки крови","Blood cell type"],
+   question:["К какому классу BloodMNIST относится клетка на снимке?","Which BloodMNIST class does the cell in this image belong to?"],
+   reason:["На BloodMNIST модель с подписями верно определила класс в 94,2% случаев. Проверка ограничена классами этого набора.","The image and text model classified 94.2% of BloodMNIST images correctly. Evaluation is limited to this dataset’s classes."]}
+];
+function featuredCatalog(){
+  const pages=[...tasks,...researchStudies];
+  return featuredModels.map(m=>({...m,domain:pages.find(p=>p.slug===m.slug).domain}));
+}
+function packageStatus(key){
+  return {local:t("Отдельный пакет для CPU","Separate CPU package"),rc5:t("В составе RC5","Included in RC5"),study:t("Исследовательская версия","Research study")}[key];
+}
+function featuredCards(){
+  return featuredCatalog().map(m=>`<a class="taskCard featuredCard" href="${modelLink(m.slug)}">
+    <small>${t(...families[m.domain])}</small><h3>${esc(m.name)}</h3>
+    <strong>${t(...m.title)}</strong><span>${t(...m.reason)}</span>
+    <div><code>${packageStatus(m.status)}</code></div></a>`).join("");
+}
+
 function taskCards(){
   const core=tasks.map(task=>{
     const profiles=taskProfiles(task);
@@ -103,11 +144,20 @@ function showModels(root,slug){
   if(current)return researchPage(root,current);
   if(!slug){
     document.title="Model Hub · Minimol";
-    root.innerHTML=`<div class="eyebrow">Minimol / CPU</div><h1>Model Hub</h1>
-      <p class="lead">${t("Выберите вопрос или найдите модель по названию. В каждой карточке разбираем, что измеряли, с кем сравнивали и когда прогнозам можно доверять.","Choose a question or search by model name. Each page explains the measurement, the comparison and where the result applies.")}</p>
-      <p>${t("В базовом наборе 25 профилей для 13 задач. Дополнительно здесь собраны исследования и прототипы.","The core kit covers 13 tasks with 25 profiles. This catalog also includes research studies and prototypes.")}</p>
-      <p class="hint">${t("На каждой странице отмечено, у кого лучше число. Небольшая разница может быть случайной. Для наглядности сравнивайте одну и ту же метрику на одной выборке.","Each page identifies the better observed score. Small differences can arise by chance. Compare the same metric on the same set of examples.")}</p>
-      <div class="studyShortcuts">${["adme7","reg","vision","mrl","gb1"].map(k=>`<a href="${modelLink(k)}">${esc([...researchStudies,...tasks].find(x=>x.slug===k).name)}</a>`).join("")}</div>
+    root.innerHTML=`<div class="eyebrow">Minimol / Model Hub</div>
+      <h1>${t("Основные модели","Featured models")}</h1>
+      <p class="lead">${t("По одной модели для каждой из шести задач. В карточках указано, где проверяли модель и как её можно использовать.","One model for each of six tasks. Each card explains where the model was evaluated and how to use it.")}</p>
+      <div class="taskGrid featuredGrid">${featuredCards()}</div>
+      <details class="guidePanel" id="fullCatalog">
+        <summary><strong>${t("Полный каталог","Full catalog")} · ${tasks.length+researchStudies.length}</strong><span>${t("Поиск по всем моделям, версиям и экспериментам","Search all models, versions and experiments")}</span></summary>
+        <div class="catalogBody">
+      <div class="blogTools"><select id="topic" aria-label="${t("Область","Domain")}"><option value="">${t("Все области","All domains")}</option>
+      ${Object.entries(families).map(([k,v])=>`<option value="${k}">${t(...v)}</option>`).join("")}</select>
+      <input id="postSearch" type="search" placeholder="${t("Задача, модель или конкурент","Task, model or competitor")}" aria-label="${t("Поиск модели","Find a model")}"></div>
+      <p id="modelCount" aria-live="polite"></p><div id="postList" class="taskGrid">${taskCards()}</div>
+        </div>
+      </details>
+      <div class="packages"></div>
       ${comparisonGuide()}
       <details class="guidePanel">
         <summary><strong>${t("Научный справочник","Scientific guide")}</strong><span>${t("Задачи базового набора и дополнительные исследования","Core tasks and additional studies")}</span></summary>
@@ -116,14 +166,11 @@ function showModels(root,slug){
           ${researchStudies.map(s=>`<details class="studyEntry"><summary><span>${s.name}</span>${esc(t(...s.question))}</summary><div class="science"><p>${esc(t(...s.example))}</p><p>${esc(t(...s.limits))}</p></div><a class="allPosts" href="${modelLink(s.slug)}">${t("Открыть исследование","Read study")} · ${s.name}</a></details>`).join("")}
         </section>
       </details>
-      <div class="blogTools"><select id="topic" aria-label="${t("Область","Domain")}"><option value="">${t("Все области","All domains")}</option>
-      ${Object.entries(families).map(([k,v])=>`<option value="${k}">${t(...v)}</option>`).join("")}</select>
-      <input id="postSearch" type="search" placeholder="${t("Задача, модель или конкурент","Task, model or competitor")}" aria-label="${t("Поиск модели","Find a model")}"></div>
-      <p id="modelCount" aria-live="polite"></p><div id="postList" class="taskGrid">${taskCards()}</div><div class="packages"></div>`;
+      `;
     function filter(){
       const q=$("#postSearch").value.trim().toLowerCase(),topic=$("#topic").value;
       let count=0;
-      for(const row of root.querySelectorAll(".taskCard")){
+      for(const row of root.querySelectorAll("#postList .taskCard")){
         row.hidden=!!(topic&&row.dataset.topic!==topic)||!row.dataset.search.includes(q);
         if(!row.hidden)count++;
       }

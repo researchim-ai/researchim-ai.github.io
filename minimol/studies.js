@@ -144,6 +144,7 @@ study("rna40","RNA40k · CNN","rna","RNA_Long_Recipe_and_Holdout_v1",
  [["RNA · 24 456","MAE","RNA40k",.386039,"CNN",.411501],["RNA · 24 456","MAE","RNA40k",.386039,"Ridge",.722158]]);
 
 const extraReports={
+  mix:["MolShift_V2_Transfer"],
   adme7:["ADME7"],trio:["Trio_Extension"],multiscale:["MultiScale_ADME","Lipo_MultiScale"],
   dual:["Solv_Dual","Solv_Linear","Solv_Comparators74"],surface:["Solv_Nano_Surface","Solv_Surface_pH68"],
   bond:["Solv_Multi_pH68"],reg:["Reg_EncoderMix20_Benchmark_Result","Reg_Dual_Full_Result"],
@@ -194,3 +195,9 @@ function comparisonGuide(){
   return `<details class="guidePanel"><summary><strong>${t("Как читать сравнения","Reading comparisons")}</strong><span>${t("Методы, разбиения и неопределённость простыми словами","Methods, data splits and uncertainty in plain language")}</span></summary>
     <div class="studyGuide">${glossary.map(([name,ru,eng])=>`<h4>${name}</h4><p>${t(ru,eng)}</p>`).join("")}</div></details>`;
 }
+
+study("mix","Solv Mix","molecules","Solv_Mix",
+ ["Как оценить растворимость вещества в воде по одной строке SMILES?","How can we predict aqueous solubility from a SMILES string?"],
+ ["Три сети MultiScale V2 и две Nano усредняют пять прогнозов logS. Значение −3 означает 0,001 моль/л. Разброс ответов показывает, насколько сети согласны друг с другом. Он не даёт вероятности ошибки.","Three MultiScale V2 and two Nano networks average five logS predictions. A value of −3 means 0.001 mol/L. Member spread measures disagreement and does not give the probability of error."],
+ ["На архиве AqSolDB у Mix наименьшая MAE среди 13 конфигураций. Chemprop-8 немного чаще попадал в пределы двух раз. Интервал разницы MAE включает ноль. Для заданного pH и температуры нужны отдельные измерения.","Mix had the lowest MAE of 13 configurations on the AqSolDB archive. Chemprop-8 was slightly more often within a factor of two. The MAE difference interval spans zero. Specific pH and temperature conditions need separate measurements."],
+ [["AqSolDB · 1 997","MAE","Solv Mix",.68281,"Chemprop-8",.69447],["SolCbio3 · 402","MAE","Solv Mix",.88783,"Chemprop-8",.90086]],"mix");
